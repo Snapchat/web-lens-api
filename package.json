@@ -32,6 +32,7 @@
   },
   "scripts": {
     "build": "node scripts/build.mjs",
+    "prepare": "node scripts/build.mjs",
     "build:examples": "node scripts/build-examples.mjs",
     "fetch-avatar": "node scripts/fetch-default-avatar.mjs",
     "build:docs": "typedoc",
