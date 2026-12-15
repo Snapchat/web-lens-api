@@ -181,12 +181,14 @@ Bundling this API without calling it doesn't enroll a Lens.
 
 ### Setup
 
-- **Editor projects.** Upload `dist/snap-api.js` as a Script asset and set its *Loading Type* to
-  **Before Engine**. `window.snapchat` is then ready before any of your scripts initialize, and the file is part
-  of every build you download, so zip the downloaded build as it is (with `index.html` at the root) and upload it
-  to My Lenses. Don't add it under *Settings → External Scripts*: those load from a URL at runtime, which the
-  Lens CSP blocks. The Editor's Launch page (`launch.playcanvas.com`) is not a Lens origin, so there every call
-  answers with the desktop stub's canned data and logs to the console: iterate there, then test on a device.
+- **Editor projects.** Upload `snap-api.js` as a Script asset and set its *Loading Type* to **Before Engine**. Take it
+  from `node_modules/@snap/web-lens-api/dist/` after `npm install`, or download it from
+  [jsDelivr](https://cdn.jsdelivr.net/npm/@snap/web-lens-api/dist/snap-api.js). `window.snapchat` is then ready before
+  any of your scripts initialize, and the file is part of every build you download, so zip the downloaded build as it is
+  (with `index.html` at the root) and upload it to My Lenses. Don't add it under *Settings → External Scripts*: those
+  load from a URL at runtime, which the Lens CSP blocks. The Editor's Launch page (`launch.playcanvas.com`) is not a
+  Lens origin, so there every call answers with the desktop stub's canned data and logs to the console: iterate there,
+  then test on a device.
 - **Engine-only / ESM projects.** `import snapchat from '@snap/web-lens-api'` alongside `playcanvas`; your
   bundler inlines it, so nothing is fetched at runtime.
 - **Worked example.** `examples/bitmoji-dance/` in the source repository renders the
@@ -522,7 +524,8 @@ The tests run anywhere node does: `transport-selection.js` pins which transport 
 `api-behaviour.js` pins the runtime contract (Android reply correlation across a double include, `onStatusChanged`
 delivery, iOS synchronous-throw handling, `init()` degradation, stub fidelity); `types.js` type-checks consumer code against
 the built package under each module resolution, so the declarations keep matching what the package exports.
-`prepack` rebuilds `dist/` and checks the packed files, so a published tarball always matches its source.
+`dist/` isn't committed: `prepare` builds it on `npm install` and `npm ci`, and `prepack` rebuilds it, so a
+published tarball always matches its source.
 
 ## Publishing
 
