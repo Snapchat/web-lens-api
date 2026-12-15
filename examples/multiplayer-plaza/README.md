@@ -1,4 +1,4 @@
-# Multiplayer plaza (PlayCanvas)
+# Multiplayer Plaza (PlayCanvas)
 
 A small multiplayer game for a portrait Web Lens, and a working example of what every multiplayer Lens does. Everyone
 walks their own Bitmoji around a shared plaza, the session host puts out a yellow orb, and whoever reaches it first
