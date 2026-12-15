@@ -1,6 +1,8 @@
 // Copyright © 2026 Snap Inc.
 // SPDX-License-Identifier: MIT
 
+import type { MultiplayerAPI } from './multiplayer-types';
+
 /**
  * Stable error codes. A rejected call's `error.message` is always one of these; native error text
  * never crosses the bridge.
@@ -35,17 +37,39 @@ export interface WebLensAPIErrors {
      */
     readonly UNSUPPORTED_HOST: 'ERR_UNSUPPORTED_HOST';
     /**
-     * API-only: a friend Bitmoji call ({@link BitmojiAPI.getFriendAvatars}, or any call passing `avatar`) ran before
-     * {@link SnapchatWebLensAPI.init} resolved. Await `init()` once at startup; nothing was sent to the host.
+     * API-only: a friend or NPC Bitmoji call ({@link BitmojiAPI.getFriendAvatars}, {@link BitmojiAPI.getNpcAvatars},
+     * or any call passing `avatar`) ran before {@link SnapchatWebLensAPI.init} resolved. Await `init()` once at startup; nothing was sent to the host.
      */
     readonly NOT_INITIALIZED: 'ERR_NOT_INITIALIZED';
+    /** `multiplayer`: matchmaking found no match in time. */
+    readonly NO_MATCH: 'ERR_NO_MATCH';
+    /** `multiplayer`: the matchmaking or multiplayer service can't be reached right now. */
+    readonly SERVICE_UNAVAILABLE: 'ERR_SERVICE_UNAVAILABLE';
+    /** `multiplayer`: this user may not join the session (full, blocked, or not permitted). */
+    readonly JOIN_RESTRICTED: 'ERR_JOIN_RESTRICTED';
+    /** `multiplayer`: a session is already joining or connected; leave it first. */
+    readonly ALREADY_IN_SESSION: 'ERR_ALREADY_IN_SESSION';
+    /** `multiplayer`: `pending.abort()` cancelled the join. */
+    readonly ABORTED: 'ERR_ABORTED';
+    /** `multiplayer`: the session was left or disconnected. */
+    readonly SESSION_ENDED: 'ERR_SESSION_ENDED';
+    /** `multiplayer` disconnect code: the server ended the session. */
+    readonly SESSION_TERMINATED: 'ERR_SESSION_TERMINATED';
+    /** `multiplayer` disconnect code: the connection to the multiplayer service was lost. */
+    readonly NETWORK: 'ERR_NETWORK';
+    /** `multiplayer`: Snapchat does not offer the requested action here. Ask `getActions()` first. */
+    readonly ACTION_NOT_SUPPORTED: 'ERR_ACTION_NOT_SUPPORTED';
+    /** `multiplayer`: the player left the invite flow without sending an invite. */
+    readonly INVITE_CANCELLED: 'ERR_INVITE_CANCELLED';
+    /** `multiplayer`: the requested player range exceeds the limit Snapchat allows for invites. */
+    readonly INVITE_PLAYER_LIMIT_EXCEEDED: 'ERR_INVITE_PLAYER_LIMIT_EXCEEDED';
 }
 
 /** Union of every `ERR_*` string in {@link WebLensAPIErrors}. */
 export type WebLensAPIErrorCode = WebLensAPIErrors[keyof WebLensAPIErrors];
 
 /** Capability names, as {@link SnapchatWebLensAPI.init} reports them and {@link SnapchatWebLensAPI.isSupported} takes them. */
-export type Capability = 'leaderboards' | 'subscription' | 'bitmoji' | 'storage' | 'haptics' | (string & {});
+export type Capability = 'leaderboards' | 'subscription' | 'bitmoji' | 'storage' | 'haptics' | 'multiplayer' | (string & {});
 
 /** Capability name → contract version, as resolved by {@link SnapchatWebLensAPI.init}. */
 export type CapabilityMap = Record<string, number>;
@@ -84,9 +108,10 @@ export interface UpgradeOutcome {
 /** Whose Bitmoji a {@link BitmojiAPI} call serves. */
 export interface AvatarTarget {
     /**
-     * A friend's handle from {@link BitmojiAPI.getFriendAvatars} (`bitmoji` v2). Omit it, or pass `null`, for the
-     * current user. Passing one before {@link SnapchatWebLensAPI.init} resolves rejects `ERR_NOT_INITIALIZED`; on a
-     * host below `bitmoji` v2, or from another Lens session, `ERR_INVALID_PARAMS`. It never falls back to the user.
+     * A friend's handle from {@link BitmojiAPI.getFriendAvatars} (`bitmoji` v2), or an NPC's from
+     * {@link BitmojiAPI.getNpcAvatars} (`bitmoji` v3). Omit it, or pass `null`, for the current user. Passing one
+     * before {@link SnapchatWebLensAPI.init} resolves rejects `ERR_NOT_INITIALIZED`; on a host below `bitmoji` v2, or
+     * from another Lens session, `ERR_INVALID_PARAMS`. It never falls back to the user.
      * The target itself must be an object (or omitted): a bare string, or a non-string `avatar`, rejects
      * `ERR_INVALID_PARAMS`.
      */
@@ -113,11 +138,29 @@ export interface AvatarInfo {
 export interface FriendAvatar {
     /** Opaque handle for {@link AvatarTarget.avatar}, valid for this Lens session only. Never store or parse it. */
     readonly avatar: string;
+    /** The friend's first name, when available (`bitmoji` v3+). May be absent; handle that. */
+    readonly firstName?: string;
 }
 
 export interface GetFriendAvatarsParams {
     /** How many friends to return: a whole number ≥ 1. Larger values are clamped to `maxBatchCount`. */
     count: number;
+}
+
+/**
+ * One stock NPC from {@link BitmojiAPI.getNpcAvatars}. Pass it straight back as the target of the other Bitmoji
+ * calls, like a {@link FriendAvatar}: `get3DAvatar(npc)`. Pass the entry, not its handle. An NPC has no `firstName`.
+ */
+export interface NpcAvatar {
+    /** Opaque handle for {@link AvatarTarget.avatar}, valid for this Lens session only. Never store or parse it. */
+    readonly avatar: string;
+}
+
+export interface GetNpcAvatarsParams {
+    /** How many NPCs to return: a whole number ≥ 1. More than the host has returns all of them. */
+    count: number;
+    /** Same seed, same NPCs in the same order, on every launch. Omit it, or pass `null`, for a random pick. */
+    seed?: string | null;
 }
 
 /** How much detail a 3D avatar keeps: `'high'` is full quality and the default. */
@@ -135,7 +178,7 @@ export interface Get3DAvatarParams extends AvatarTarget {
 }
 
 export interface Get2DAvatarParams extends AvatarTarget {
-    /** Variant id from {@link BitmojiAPI.getVariants}; omit for the default portrait. */
+    /** Variant id from {@link BitmojiAPI.getVariants} or a sticker id (see {@link BitmojiAPI.get2DAvatar}); omit for the portrait. */
     variant?: string;
     /** Defaults to `'medium'`. */
     size?: 'small' | 'medium' | 'large';
@@ -147,6 +190,15 @@ export interface MediaURL {
      * error. The shape differs between the stub and a device.
      */
     url: string;
+}
+
+/** A 3D Bitmoji from {@link BitmojiAPI.get3DAvatar}. */
+export interface AvatarMedia extends MediaURL {
+    /**
+     * `true` when the user has no Bitmoji and the host served Snap's default one instead; `false` for a real
+     * Bitmoji. Always set: a Snapchat version without the default rejects such a user, so it never answers `true`.
+     */
+    isDefault: boolean;
 }
 
 export type StorageGetResult = { found: true; value: unknown } | { found: false };
@@ -284,8 +336,10 @@ export interface SubscriptionAPI {
 
 /**
  * Bitmoji avatars (`bitmoji` capability). v1 serves the current user's own Bitmoji. v2 adds friends: get opaque
- * handles from {@link BitmojiAPI.getFriendAvatars} and pass one as `avatar` to the other calls. No avatar id,
- * user id or name ever crosses the bridge. `participant` is a reserved parameter: the calls that take `avatar`
+ * handles from {@link BitmojiAPI.getFriendAvatars} and pass one as `avatar` to the other calls. v3 adds stock NPCs
+ * ({@link BitmojiAPI.getNpcAvatars}), and {@link BitmojiAPI.get3DAvatar} may serve Snap's default Bitmoji to a user
+ * without one. No avatar id, user id or full name ever crosses the bridge: from v3 a friend comes with at most their
+ * first name ({@link FriendAvatar.firstName}). `participant` is a reserved parameter: the calls that take `avatar`
  * reject it with `ERR_INVALID_PARAMS`.
  *
  * Always keep a default Bitmoji as a fallback: `hasAvatar` may be `false` and any media call may reject
@@ -294,8 +348,8 @@ export interface SubscriptionAPI {
  */
 export interface BitmojiAPI {
     /**
-     * Whether the current user has a Bitmoji. Check it before the media calls, which reject
-     * `ERR_INTERNAL` for a user without one.
+     * Whether the current user has a Bitmoji. Still `false` when {@link BitmojiAPI.get3DAvatar} serves Snap's default
+     * Bitmoji; {@link BitmojiAPI.get2DAvatar} rejects `ERR_INTERNAL` for a user without one.
      *
      * @example
      * ```js
@@ -305,10 +359,16 @@ export interface BitmojiAPI {
      */
     getAvatarInfo(params?: AvatarTarget): Promise<AvatarInfo>;
     /**
-     * A head-and-shoulders 2D render of the avatar: the default portrait, or one of the variants from
-     * {@link BitmojiAPI.getVariants}. Rejects `ERR_INVALID_PARAMS` for a `variant` outside the current
-     * set (variants can retire server-side — fall back to the portrait) and `ERR_INTERNAL` when the
-     * user has no Bitmoji.
+     * A 2D render of the avatar: the default head-and-shoulders portrait, one of the variants from
+     * {@link BitmojiAPI.getVariants}, or the user in a sticker pose. Rejects `ERR_INVALID_PARAMS` for a
+     * `variant` the app doesn't serve (variants can retire server-side — fall back to the portrait) and
+     * `ERR_INTERNAL` when the user has no Bitmoji.
+     *
+     * Sticker pose: pass a sticker id from the [Bitmoji sticker library](https://www.bitmoji.com/stickers/) as
+     * `variant` (the number in its image URL: the file name in `sdk.bitmoji.com/me/sticker/…/<id>.png?…`, or the first number in
+     * `sdk.bitmoji.com/render/panel/<id>-…`; [preview](https://sdk.bitmoji.com/render/panel/10221961-99084526856_24-v1.png?transparent=1&palette=1)).
+     * The user's own avatar only. Apps without stickers reject it `ERR_INVALID_PARAMS`, so keep a bundled fallback;
+     * an unknown id, or a call while 16 stickers are waiting, rejects `ERR_INTERNAL`.
      *
      * @example
      * ```js
@@ -321,12 +381,18 @@ export interface BitmojiAPI {
      *     image = await snapchat.bitmoji.get2DAvatar({ size: 'large' });
      * }
      * avatarImg.src = image.url; // render promptly: the URL expires after ~5 min
+     *
+     * // A sticker pose, keeping the bundled picture if this app has no stickers.
+     * snapchat.bitmoji.get2DAvatar({ variant: '10221961' }).then(({ url }) => { waveImg.src = url; }, () => {});
      * ```
      */
     get2DAvatar(params?: Get2DAvatarParams): Promise<MediaURL>;
     /**
      * The rigged avatar GLB, with no clips: bundle your own, authored on the Bitmoji rig. Rejects
-     * `ERR_INTERNAL` when the user has no Bitmoji or the model fetch fails; the URL is never empty.
+     * `ERR_INTERNAL` when the model fetch fails; the URL is never empty.
+     *
+     * For a user without a Bitmoji, a host serving `bitmoji` v3 may resolve with Snap's default Bitmoji instead, on
+     * the same rig, with `isDefault: true`. Other hosts reject `ERR_INTERNAL`, so keep your own default in the zip.
      *
      * `meshQuality` and `textureQuality` trade detail for download size, and work the same for a friend's or
      * another player's Bitmoji. Leave them out for full quality, which every engine can load.
@@ -350,21 +416,24 @@ export interface BitmojiAPI {
      *
      * @example
      * ```js
-     * // Keep a default avatar in your game's zip for users without a Bitmoji and for failed fetches.
+     * // Keep a default avatar in your game's zip for hosts without Snap's default and for failed fetches.
      * let url = './assets/avatar_default.glb';
      * try {
-     *     const { hasAvatar } = await snapchat.bitmoji.getAvatarInfo();
-     *     if (hasAvatar) url = (await snapchat.bitmoji.get3DAvatar()).url;
+     *     const avatar = await snapchat.bitmoji.get3DAvatar();
+     *     url = avatar.url;
+     *     if (avatar.isDefault) showCreateBitmojiHint(); // optional
      * } catch {
-     *     // ERR_INTERNAL: keep the default.
+     *     // ERR_INTERNAL: keep the bundled default.
      * }
      * const glb = await (await fetch(url)).arrayBuffer(); // hand this to your engine's GLB loader
      * ```
      */
-    get3DAvatar(params?: Get3DAvatarParams): Promise<MediaURL>;
+    get3DAvatar(params?: Get3DAvatarParams): Promise<AvatarMedia>;
     /**
      * Opaque handles for the user's friends who share their Bitmoji (`bitmoji` v2), to pass as `avatar` to
      * {@link BitmojiAPI.get2DAvatar}, {@link BitmojiAPI.get3DAvatar} and {@link BitmojiAPI.getAvatarInfo}.
+     * Since `bitmoji` v3, entries may include the friend's first name ({@link FriendAvatar.firstName}) when it's
+     * available. Handle it being absent.
      *
      * The host takes up to `maxBatchCount` of the user's most recent eligible friends (mutual, not blocked, with a
      * Bitmoji they share in Friendmoji), shuffles them once and keeps that list for the session: every call returns
@@ -375,6 +444,9 @@ export interface BitmojiAPI {
      * When the host finds no eligible friends, or can't read the friend list (`ERR_INTERNAL`), it keeps that
      * answer for a cooldown (30 s by default) before it looks again, so a call within the cooldown gets the same
      * result without new work. Ask again at a natural break, such as the next round, not in a loop.
+     *
+     * A Lens that calls `snapchat.multiplayer` can't also call this: Snapchat rejects a Lens that does both when it is
+     * submitted.
      *
      * Check `isSupported('bitmoji', 2)` before calling, like any capability. A call made before
      * {@link SnapchatWebLensAPI.init} resolves rejects `ERR_NOT_INITIALIZED` without reaching the host.
@@ -393,17 +465,39 @@ export interface BitmojiAPI {
      * }
      * for (const friend of friends) {
      *     const { url } = await snapchat.bitmoji.get3DAvatar(friend);
-     *     spawnFriend(url);
+     *     const character = spawnFriend(url);
+     *     if (friend.firstName) character.label = friend.firstName;
      * }
      * ```
      */
     getFriendAvatars(params: GetFriendAvatarsParams): Promise<{ avatars: FriendAvatar[] }>;
     /**
+     * Stock NPC Bitmoji for crowds, opponents and placeholders (`bitmoji` v3). Returns opaque handles, like
+     * {@link BitmojiAPI.getFriendAvatars}, to pass as `avatar` to the other calls. No two entries are the same NPC. Pass a `seed` to get the same cast every launch (a level name
+     * works well); leave it out for a random one. Handles are valid only in the session that got them.
+     *
+     * Check `isSupported('bitmoji', 3)` before calling. A call made before {@link SnapchatWebLensAPI.init} resolves
+     * rejects `ERR_NOT_INITIALIZED` without reaching the host. `ERR_INVALID_PARAMS` means a bad `count` or a
+     * non-string `seed`, or a host below v3.
+     *
+     * @example
+     * ```js
+     * if (snapchat.isSupported('bitmoji', 3)) {
+     *     const { avatars } = await snapchat.bitmoji.getNpcAvatars({ count: 5, seed: 'level-1' });
+     *     for (const npc of avatars) {
+     *         const { url } = await snapchat.bitmoji.get3DAvatar(npc);
+     *         spawnOpponent(url);
+     *     }
+     * }
+     * ```
+     */
+    getNpcAvatars(params: GetNpcAvatarsParams): Promise<{ avatars: NpcAvatar[] }>;
+    /**
      * The server-curated set of 2D variants: head-and-shoulders renders of the avatar, the same set the
      * native selfie picker offers. Ids are unnamed: build a visual picker by rendering each via
      * `get2DAvatar({ variant, size: 'small' })` in small batches (~6), so the user's own avatar in each
      * variant is its label. Or pick ids at authoring time and keep them as data, falling back to the
-     * portrait when one retires.
+     * portrait when one retires. For other poses, pass a sticker id to {@link BitmojiAPI.get2DAvatar}.
      *
      * @example
      * ```js
@@ -592,4 +686,5 @@ export interface SnapchatWebLensAPI {
     bitmoji: BitmojiAPI;
     storage: StorageAPI;
     haptics: HapticsAPI;
+    multiplayer: MultiplayerAPI;
 }

@@ -314,6 +314,14 @@ test('iOS: get2DAvatar() sends medium as the host\'s normal', async () => {
     assert.strictEqual(sent.length, 3, 'a rejected size never reaches the host');
 });
 
+test('iOS: a sticker id goes to the host as a plain variant, at any bitmoji version and before init()', async () => {
+    for (const bitmoji of [1, 2, 3]) {
+        const { sdk, sent } = iosHost({ bitmoji });
+        await sdk.bitmoji.get2DAvatar({ variant: '10221961', size: 'large' });
+        assert.deepStrictEqual(sent().map(m => [m.uri, m.params]), [['app://bitmoji/get2DAvatar', { variant: '10221961', size: 'large' }]]);
+    }
+});
+
 function iosHost(capabilities, reply = () => ({ url: 'blob:x' })) {
     const win = makeWindow({ protocol: 'weblens:', hostname: 'lens' });
     const sent = [];
@@ -333,6 +341,16 @@ test('get3DAvatar sends meshQuality and textureQuality with the target, and noth
         ['app://bitmoji/get3DAvatar', { avatar: 'h1', meshQuality: 'low', textureQuality: 'medium' }],
         ['app://bitmoji/get3DAvatar', { meshQuality: 'high' }]
     ]);
+});
+
+test('get3DAvatar always resolves a boolean isDefault, true only when the host sends true', async () => {
+    const replies = [{ url: 'blob:a' }, { url: 'blob:b', isDefault: true }, { url: 'blob:c', isDefault: false }, { url: 'blob:d', isDefault: 'yes', future: 1 }];
+    const { sdk } = iosHost({ bitmoji: 3 }, () => replies.shift());
+    await sdk.init();
+    assert.deepStrictEqual(await sdk.bitmoji.get3DAvatar(), { url: 'blob:a', isDefault: false });
+    assert.deepStrictEqual(await sdk.bitmoji.get3DAvatar({ meshQuality: 'low' }), { url: 'blob:b', isDefault: true });
+    assert.deepStrictEqual(await sdk.bitmoji.get3DAvatar({ avatar: 'h1' }), { url: 'blob:c', isDefault: false });
+    assert.deepStrictEqual(await sdk.bitmoji.get3DAvatar(), { url: 'blob:d', isDefault: false, future: 1 });
 });
 
 test('iOS: friend avatars send only count, and pass the handle as avatar, and only avatar, to every media call', async () => {
@@ -358,10 +376,25 @@ test('iOS: a bare-string friend list arrives as { avatar } objects, extra fields
     assert.deepStrictEqual(await sdk.bitmoji.getFriendAvatars({ count: 3 }), { avatars: [{ avatar: 'h1' }, { avatar: 'h2', future: true }] });
 });
 
+test('iOS: a friend\'s firstName passes through with no version check, and a blank or non-string one is dropped', async () => {
+    const { sdk } = iosHost({ bitmoji: 2 }, () => ({ avatars: [
+        { avatar: 'h1', firstName: 'Alex' },
+        { avatar: 'h2', firstName: 42 },
+        { avatar: 'h3', firstName: '' },
+        { avatar: 'h4', firstName: null, future: true },
+        { avatar: 'h5', firstName: { first: 'Sam' } },
+        { avatar: 'h6' }
+    ] }));
+    await sdk.init();
+    assert.deepStrictEqual((await sdk.bitmoji.getFriendAvatars({ count: 6 })).avatars, [
+        { avatar: 'h1', firstName: 'Alex' }, { avatar: 'h2' }, { avatar: 'h3' }, { avatar: 'h4', future: true }, { avatar: 'h5' }, { avatar: 'h6' }
+    ]);
+});
+
 test('iOS: a friend entry passes straight back as the target, and only its avatar reaches the host', async () => {
     const { sdk, sent } = iosHost({ bitmoji: 2 });
     await sdk.init();
-    const friend = { avatar: 'h1', future: true };
+    const friend = { avatar: 'h1', firstName: 'Alex', future: true };
     await sdk.bitmoji.get3DAvatar(friend);
     await sdk.bitmoji.get2DAvatar({ ...friend, size: 'small' });
     assert.deepStrictEqual(sent().map(m => m.params), [{ avatar: 'h1' }, { avatar: 'h1', size: 'small' }]);
@@ -482,12 +515,12 @@ test('global: window.snapchat is the API and window.SnapSDK is a deprecated alia
     const api = load(win);
     assert.strictEqual(win.snapchat, api);
     assert.strictEqual(win.SnapSDK, api);
-    assert.strictEqual(api.version, '0.2.1');
+    assert.strictEqual(api.version, '0.3.0');
 });
 
-test('global: the API adds only the subscription and haptics namespaces to 0.1.2, and no push surface', () => {
+test('global: the API adds only the subscription, haptics and multiplayer namespaces to 0.1.2, and no push surface', () => {
     const api = load(makeWindow({ protocol: 'http:', hostname: 'localhost' }));
-    assert.deepStrictEqual(Object.keys(api), ['version', 'errors', 'isStub', 'init', 'isSupported', 'leaderboards', 'subscription', 'bitmoji', 'storage', 'haptics']);
+    assert.deepStrictEqual(Object.keys(api), ['version', 'errors', 'isStub', 'init', 'isSupported', 'leaderboards', 'subscription', 'bitmoji', 'storage', 'haptics', 'multiplayer']);
     assert.deepStrictEqual(Object.keys(api.subscription), ['getStatus', 'requestUpgrade', 'onStatusChanged']);
     assert.ok(!('isPushSupported' in api) && !('__simulatePush' in api));
 });
@@ -496,13 +529,15 @@ test('stub: errors are frozen and every code is exposed', () => {
     const sdk = load(makeWindow({ protocol: 'http:', hostname: 'localhost' }));
     assert.ok(Object.isFrozen(sdk.errors));
     assert.deepStrictEqual(Object.keys(sdk.errors).sort(), [
-        'INTERNAL', 'INVALID_PARAMS', 'MALFORMED_REQUEST', 'NOT_INITIALIZED', 'QUOTA_EXCEEDED', 'STORAGE_UNAVAILABLE', 'UNKNOWN_CAPABILITY', 'UNSUPPORTED_HOST'
+        'ABORTED', 'ACTION_NOT_SUPPORTED', 'ALREADY_IN_SESSION', 'INTERNAL', 'INVALID_PARAMS', 'INVITE_CANCELLED', 'INVITE_PLAYER_LIMIT_EXCEEDED',
+        'JOIN_RESTRICTED', 'MALFORMED_REQUEST', 'NETWORK', 'NOT_INITIALIZED', 'NO_MATCH', 'QUOTA_EXCEEDED', 'SERVICE_UNAVAILABLE', 'SESSION_ENDED',
+        'SESSION_TERMINATED', 'STORAGE_UNAVAILABLE', 'UNKNOWN_CAPABILITY', 'UNSUPPORTED_HOST'
     ]);
 });
 
 test('stub: leaderboards validate like native and echo the submitted score', async () => {
     const sdk = load(makeWindow({ protocol: 'http:', hostname: 'localhost' }));
-    assert.deepStrictEqual(await sdk.init(), { leaderboards: 1, subscription: 1, bitmoji: 2, storage: 1, haptics: 1 });
+    assert.deepStrictEqual(await sdk.init(), { leaderboards: 1, subscription: 1, bitmoji: 3, storage: 1, haptics: 1 });
     const r = await sdk.leaderboards.submitScore({ score: 42, ordering: 'ascending' });
     assert.deepStrictEqual(r, { bestScore: 42 });
     await rejectsWith(sdk.leaderboards.submitScore({}), 'ERR_INVALID_PARAMS');
@@ -546,8 +581,10 @@ test('stub: bitmoji rejects participant on media calls, validates variant/size, 
     const { variants } = await sdk.bitmoji.getVariants();
     assert.ok(variants.length > 0);
     assert.ok((await sdk.bitmoji.get2DAvatar({ variant: variants[0], size: 'small' })).url.startsWith('data:image/png'));
-    assert.ok((await sdk.bitmoji.get3DAvatar()).url.startsWith('data:model/gltf-binary'));
-    await rejectsWith(sdk.bitmoji.get2DAvatar({ variant: '1' }), 'ERR_INVALID_PARAMS');
+    const model = await sdk.bitmoji.get3DAvatar();
+    assert.ok(model.url.startsWith('data:model/gltf-binary'));
+    assert.strictEqual(model.isDefault, false);
+    await rejectsWith(sdk.bitmoji.get2DAvatar({ variant: 'wave' }), 'ERR_INVALID_PARAMS');
     await rejectsWith(sdk.bitmoji.get2DAvatar({ size: 'huge' }), 'ERR_INVALID_PARAMS');
     assert.ok((await sdk.bitmoji.get2DAvatar({ size: 'medium' })).url.startsWith('data:image/png'));
     // The hosts' own name for the middle size is not an alias.
@@ -557,7 +594,60 @@ test('stub: bitmoji rejects participant on media calls, validates variant/size, 
     await rejectsWith(sdk.bitmoji.getAvatarInfo({ participant: 'p1' }), 'ERR_INVALID_PARAMS');
     // Like iOS, getFriendAvatars reads only count (after init(), which friend calls require).
     await sdk.init();
-    assert.deepStrictEqual(await sdk.bitmoji.getFriendAvatars({ count: 2, participant: 'p1' }), { avatars: [{ avatar: 'stub-friend-1' }, { avatar: 'stub-friend-2' }] });
+    assert.deepStrictEqual(await sdk.bitmoji.getFriendAvatars({ count: 2, participant: 'p1' }), {
+        avatars: [{ avatar: 'stub-friend-1', firstName: 'Alex' }, { avatar: 'stub-friend-2', firstName: 'Sam' }]
+    });
+});
+
+test('iOS: getNpcAvatars sends count and seed only, after init(), and its handles pass at bitmoji v3', async () => {
+    const { sdk, sent } = iosHost({ bitmoji: 3 }, m => (m.uri === 'app://bitmoji/getNpcAvatars' ? { avatars: [{ avatar: 'n1' }, 'n2'] } : { url: 'blob:x', hasAvatar: true }));
+    await rejectsWith(sdk.bitmoji.getNpcAvatars({ count: 2 }), 'ERR_NOT_INITIALIZED');
+    await sdk.init();
+    assert.ok(sdk.isSupported('bitmoji', 3));
+    assert.deepStrictEqual(await sdk.bitmoji.getNpcAvatars({ count: 2, seed: 'level-1', avatar: 'x', extra: 1 }), { avatars: [{ avatar: 'n1' }, { avatar: 'n2' }] });
+    await sdk.bitmoji.get3DAvatar({ avatar: 'n1', meshQuality: 'low' });
+    await sdk.bitmoji.get2DAvatar({ avatar: 'n2', size: 'small' });
+    await sdk.bitmoji.getAvatarInfo({ avatar: 'n1' });
+    assert.deepStrictEqual(sent().map(m => [m.uri, m.params]), [
+        ['app://bitmoji/getNpcAvatars', { count: 2, seed: 'level-1' }],
+        ['app://bitmoji/get3DAvatar', { avatar: 'n1', meshQuality: 'low' }],
+        ['app://bitmoji/get2DAvatar', { avatar: 'n2', size: 'small' }],
+        ['app://bitmoji/getAvatarInfo', { avatar: 'n1' }]
+    ]);
+});
+
+test('iOS: a handle never reaches a host below bitmoji v2, which would answer with the user', async () => {
+    const { sdk, sent } = iosHost({ bitmoji: 1 });
+    await sdk.init();
+    await rejectsWith(sdk.bitmoji.get3DAvatar({ avatar: 'n1' }), 'ERR_INVALID_PARAMS');
+    assert.deepStrictEqual(sent(), []);
+});
+
+test('stub: bitmoji draws a numeric variant outside its set as a sticker, for the user only', async () => {
+    const sdk = load(makeWindow({ protocol: 'http:', hostname: 'localhost' }));
+    await sdk.init();
+    assert.ok((await sdk.bitmoji.get2DAvatar({ variant: '10221961', size: 'large' })).url.startsWith('data:image/png'));
+    assert.ok((await sdk.bitmoji.get2DAvatar({ variant: '1', avatar: null })).url.startsWith('data:image/png'));
+    const { avatars: [friend] } = await sdk.bitmoji.getFriendAvatars({ count: 1 });
+    const { avatars: [npc] } = await sdk.bitmoji.getNpcAvatars({ count: 1 });
+    const { variants } = await sdk.bitmoji.getVariants();
+    assert.ok((await sdk.bitmoji.get2DAvatar({ ...friend, variant: variants[0] })).url, 'a pack variant still works for a friend');
+    for (const bad of [{ ...friend, variant: '10221961' }, { ...npc, variant: '10221961' }, { variant: 10221961 }, { variant: '1234567890123' }]) {
+        await rejectsWith(sdk.bitmoji.get2DAvatar(bad), 'ERR_INVALID_PARAMS');
+    }
+});
+
+test('stub: bitmoji v3 serves NPC handles that resolve as avatar, and validates count and seed', async () => {
+    const sdk = load(makeWindow({ protocol: 'http:', hostname: 'localhost' }));
+    await rejectsWith(sdk.bitmoji.getNpcAvatars({ count: 2 }), 'ERR_NOT_INITIALIZED');
+    await sdk.init();
+    assert.ok(sdk.isSupported('bitmoji', 3));
+    const { avatars } = await sdk.bitmoji.getNpcAvatars({ count: 2, seed: 'level-1' });
+    assert.deepStrictEqual(avatars, [{ avatar: 'stub-npc-1' }, { avatar: 'stub-npc-2' }]);
+    assert.ok((await sdk.bitmoji.get3DAvatar(avatars[0])).url.startsWith('data:model/gltf-binary'));
+    assert.strictEqual((await sdk.bitmoji.getNpcAvatars({ count: 500 })).avatars.length, 20);
+    await rejectsWith(sdk.bitmoji.getNpcAvatars({ count: 0 }), 'ERR_INVALID_PARAMS');
+    await rejectsWith(sdk.bitmoji.getNpcAvatars({ count: 2, seed: 7 }), 'ERR_INVALID_PARAMS');
 });
 
 test('stub: bitmoji v2 serves fixed friend handles that resolve as avatar, and validates count and handles', async () => {
@@ -568,7 +658,10 @@ test('stub: bitmoji v2 serves fixed friend handles that resolve as avatar, and v
     const { avatars } = await sdk.bitmoji.getFriendAvatars({ count: 2 });
     assert.strictEqual(avatars.length, 2);
     assert.deepStrictEqual((await sdk.bitmoji.getFriendAvatars({ count: 2 })).avatars, avatars, 'same list every call');
-    assert.strictEqual((await sdk.bitmoji.getFriendAvatars({ count: 50 })).avatars.length, 3, 'never padded');
+    const all = (await sdk.bitmoji.getFriendAvatars({ count: 50 })).avatars;
+    assert.strictEqual(all.length, 3, 'never padded');
+    assert.deepStrictEqual(all.map(f => f.firstName), ['Alex', 'Sam', undefined], 'one friend has no first name, so the fallback shows');
+    assert.ok(!('firstName' in all[2]));
     assert.deepStrictEqual(await sdk.bitmoji.getAvatarInfo(avatars[0]), { hasAvatar: true, maxBatchCount: 20 });
     assert.ok((await sdk.bitmoji.get2DAvatar({ ...avatars[0], size: 'small' })).url.startsWith('data:image/png'));
     assert.ok((await sdk.bitmoji.get3DAvatar(avatars[1])).url.startsWith('data:model/gltf-binary'));

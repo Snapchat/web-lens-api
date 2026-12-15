@@ -11,9 +11,17 @@ type Params = Record<string, unknown>;
 type Handler = (action: string, params: Params) => Promise<unknown>;
 
 const STUB_VARIANTS = ['10226807', '20061402', '31151407', '30060626'];
+// Any other variant of 1 to 12 digits is a sticker pose, answered with the sample image.
+const STICKER_ID = /^\d{1,12}$/;
 // Handles are opaque on a device; the stub's are readable so console traces stay legible. Its friends wear the
 // same placeholder media as the user, so a game shows them with its bundled default avatar.
-const STUB_FRIENDS = ['stub-friend-1', 'stub-friend-2', 'stub-friend-3'];
+const STUB_FRIEND_ENTRIES: readonly { avatar: string; firstName?: string }[] = [
+    { avatar: 'stub-friend-1', firstName: 'Alex' },
+    { avatar: 'stub-friend-2', firstName: 'Sam' },
+    { avatar: 'stub-friend-3' } // no first name, like a friend without a display name
+];
+const STUB_FRIENDS = STUB_FRIEND_ENTRIES.map(f => f.avatar);
+const STUB_NPCS = Array.from({ length: 20 }, (_, i) => `stub-npc-${i + 1}`);
 const STUB_MAX_BATCH_COUNT = 20;
 // 1x1 transparent PNG: a valid `url` for <img> and fetch(), so stub code needs no branch.
 const PNG_URL =
@@ -113,15 +121,27 @@ export function createStub(simulatePush: (capability: string, event: string, pay
         if (action === 'getFriendAvatars') {
             const count = p.count;
             if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) return fail(errors.INVALID_PARAMS);
-            return ok({ avatars: STUB_FRIENDS.slice(0, Math.min(count, STUB_MAX_BATCH_COUNT)).map(avatar => ({ avatar })) });
+            return ok({ avatars: STUB_FRIEND_ENTRIES.slice(0, Math.min(count, STUB_MAX_BATCH_COUNT)).map(f => ({ ...f })) });
+        }
+        if (action === 'getNpcAvatars') {
+            const { count, seed } = p;
+            if (typeof count !== 'number' || !Number.isInteger(count) || count < 1) return fail(errors.INVALID_PARAMS);
+            if (seed !== undefined && seed !== null && typeof seed !== 'string') return fail(errors.INVALID_PARAMS);
+            return ok({ avatars: STUB_NPCS.slice(0, count).map(avatar => ({ avatar })) });
         }
         if (action === 'getVariants') return ok({ variants: STUB_VARIANTS.slice() });
         if (hasOwn(p, 'participant')) return fail(errors.INVALID_PARAMS);
         const avatar = p.avatar;
-        if (avatar !== undefined && avatar !== null && STUB_FRIENDS.indexOf(avatar as string) === -1) return fail(errors.INVALID_PARAMS);
+        const known = STUB_FRIENDS.indexOf(avatar as string) !== -1 || STUB_NPCS.indexOf(avatar as string) !== -1;
+        if (avatar !== undefined && avatar !== null && !known) return fail(errors.INVALID_PARAMS);
         if (action === 'getAvatarInfo') return ok({ hasAvatar: true, maxBatchCount: STUB_MAX_BATCH_COUNT });
         if (action === 'get2DAvatar') {
-            if (p.variant !== undefined && STUB_VARIANTS.indexOf(p.variant as string) === -1) return fail(errors.INVALID_PARAMS);
+            const variant = p.variant;
+            if (variant !== undefined && STUB_VARIANTS.indexOf(variant as string) === -1) {
+                // Stickers show only the user's own avatar, so a sticker id beside a friend or NPC handle is refused.
+                const isOwnAvatar = avatar === undefined || avatar === null;
+                if (!isOwnAvatar || typeof variant !== 'string' || !STICKER_ID.test(variant)) return fail(errors.INVALID_PARAMS);
+            }
             if (p.size !== undefined && ['small', 'normal', 'large'].indexOf(p.size as string) === -1) return fail(errors.INVALID_PARAMS);
             return ok({ url: PNG_URL });
         }
@@ -204,7 +224,7 @@ export function createStub(simulatePush: (capability: string, event: string, pay
     const capabilities: Record<string, Handler> = {
         sdk: (action) => {
             if (action !== 'getCapabilities') return fail(errors.INVALID_PARAMS);
-            return ok({ capabilities: { leaderboards: 1, subscription: 1, bitmoji: 2, games_storage: 1, haptics: 1 } });
+            return ok({ capabilities: { leaderboards: 1, subscription: 1, bitmoji: 3, games_storage: 1, haptics: 1 } });
         },
         leaderboards,
         subscription,

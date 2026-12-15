@@ -12,7 +12,8 @@ const pcTags = pcRules['jsdoc/check-tag-names']?.[1]?.definedTags ?? [];
 export default [
     {
         ignores: ['dist/', 'docs/', 'examples/bitmoji-dance/playcanvas.min.js', 'examples/bitmoji-dance/snap-api.js',
-            'examples/bitmoji-low-poly/playcanvas.min.js', 'examples/bitmoji-low-poly/snap-api.js', 'examples/bitmoji-low-poly/meshopt_decoder.mjs']
+            'examples/bitmoji-low-poly/playcanvas.min.js', 'examples/bitmoji-low-poly/snap-api.js', 'examples/bitmoji-low-poly/meshopt_decoder.mjs',
+            'examples/multiplayer-plaza/playcanvas.min.js', 'examples/multiplayer-plaza/snap-api.js', 'examples/multiplayer-plaza/meshopt_decoder.mjs']
     },
     ...playcanvasConfig,
     {
@@ -20,6 +21,25 @@ export default [
         languageOptions: {
             sourceType: 'module',
             globals: { ...globals.browser, pc: 'readonly', snapchat: 'readonly' }
+        }
+    },
+    {
+        // The plaza is a game copied and adapted, not library code: HostNet and player-bitmoji.js are plain scripts that
+        // install globals, and its JSDoc and ordering follow its own style.
+        files: ['examples/multiplayer-plaza/**/*.js'],
+        languageOptions: {
+            globals: { HostNet: 'readonly', PlayerBitmoji: 'readonly' }
+        },
+        rules: {
+            'jsdoc/require-param': 'off',
+            'jsdoc/require-param-type': 'off',
+            'jsdoc/require-param-name': 'off',
+            'jsdoc/require-param-description': 'off',
+            'jsdoc/require-returns': 'off',
+            'jsdoc/require-returns-description': 'off',
+            'jsdoc/require-hyphen-before-param-description': 'off',
+            'require-atomic-updates': 'off',
+            'no-use-before-define': 'off'
         }
     },
     {

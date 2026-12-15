@@ -9,3 +9,6 @@ examples/bitmoji-low-poly/playcanvas.min.js
 examples/bitmoji-low-poly/snap-api.js
 examples/bitmoji-low-poly/meshopt_decoder.mjs
 examples/bitmoji-low-poly/dance.glb
+examples/multiplayer-plaza/playcanvas.min.js
+examples/multiplayer-plaza/snap-api.js
+examples/multiplayer-plaza/meshopt_decoder.mjs

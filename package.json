@@ -1,6 +1,6 @@
 {
   "name": "@snap/web-lens-api",
-  "version": "0.2.1",
+  "version": "0.3.0",
   "description": "JavaScript API for Snapchat Web Lenses: leaderboards, Lens+ subscription, Bitmoji and storage over the native bridge, with a desktop stub for development.",
   "license": "MIT",
   "author": "Snap Inc.",
@@ -39,9 +39,9 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "eslint . && node scripts/check-lockfile.mjs",
     "pretest": "npm run build",
-    "test": "node tests/transport-selection.js && node tests/api-behaviour.js && node tests/types.js",
+    "test": "node tests/transport-selection.js && node tests/api-behaviour.js && node tests/multiplayer.js && node tests/types.js",
     "prepack": "npm run build",
-    "clean": "rm -rf dist docs examples/bitmoji-dance/playcanvas.min.js examples/bitmoji-dance/snap-api.js examples/bitmoji-low-poly/playcanvas.min.js examples/bitmoji-low-poly/snap-api.js examples/bitmoji-low-poly/meshopt_decoder.mjs examples/bitmoji-low-poly/dance.glb",
+    "clean": "rm -rf dist docs examples/bitmoji-dance/playcanvas.min.js examples/bitmoji-dance/snap-api.js examples/bitmoji-low-poly/playcanvas.min.js examples/bitmoji-low-poly/snap-api.js examples/bitmoji-low-poly/meshopt_decoder.mjs examples/bitmoji-low-poly/dance.glb examples/multiplayer-plaza/playcanvas.min.js examples/multiplayer-plaza/snap-api.js examples/multiplayer-plaza/meshopt_decoder.mjs",
     "prepublishOnly": "node scripts/check-publish-tree.mjs && npm test"
   },
   "devDependencies": {

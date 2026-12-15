@@ -7,9 +7,10 @@ One page per capability, each a single HTML file with no framework and no build 
 | `leaderboards.html` | `leaderboards` | submit a score at game over, open the native leaderboard |
 | `subscription.html` | `subscription` | gate a level on Lens+, upsell, react to entitlement changes |
 | `bitmoji.html` | `bitmoji` | portrait, visual variant picker, fetch the rigged GLB |
-| `friends.html` | `bitmoji` v2 | the user's friends' portraits from `getFriendAvatars()`, with a solo fallback |
+| `friends.html` | `bitmoji` v2 | the user's friends' portraits from `getFriendAvatars()`, labeled with their first names on `bitmoji` v3, with a solo fallback |
 | `storage.html` | `storage` | load / save / reset a JSON save game |
 | `bitmoji-dance/` | `bitmoji` + PlayCanvas | render the avatar in 3D with the PlayCanvas engine and play a dance clip from a GLB on it (needs `npm run build:examples`) |
+| `multiplayer-plaza/` | `multiplayer` + `bitmoji` + `storage` + PlayCanvas | a small multiplayer game: practice mode, matchmaking, the invite flow, a host that scores a shared orb, every player's Bitmoji (needs `npm run build:examples`) |
 | `bitmoji-low-poly/` | `bitmoji` + PlayCanvas | load the smaller, meshopt-compressed avatar from `get3DAvatar({ meshQuality: 'low' })` with `pc.meshoptInitialize` and play the same dance on it (needs `npm run build:examples`) |
 
 ## Run
