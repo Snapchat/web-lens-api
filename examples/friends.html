@@ -13,11 +13,13 @@
   const $ = (id) => document.getElementById(id);
   const COUNT = 3;
 
-  function img(url) {
-    const el = new Image(); el.src = url; $('friends').appendChild(el);
+  function img(url, name) {
+    const el = new Image(); el.src = url;
+    if (name) el.alt = el.title = name;
+    $('friends').appendChild(el);
   }
 
-  // Each friend is { avatar: handle }: pass it straight back, never store or parse the handle (this session only).
+  // Each friend is { avatar: handle, firstName? }: pass it back as is, never store or parse the handle (this session only).
   async function showRound() {
     $('friends').textContent = '';
     let avatars = [];
@@ -32,7 +34,7 @@
     let shown = 0;
     for (const friend of avatars) {
       try {
-        img((await snapchat.bitmoji.get2DAvatar({ ...friend, size: 'small' })).url);
+        img((await snapchat.bitmoji.get2DAvatar({ ...friend, size: 'small' })).url, friend.firstName);
         shown++;
       } catch (e) {
         console.warn('Skipping a friend:', e.message); // one friend failing doesn't end the round

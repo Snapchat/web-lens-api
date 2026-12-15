@@ -12,7 +12,8 @@ if (!existsSync('dist/snap-api.js')) throw new Error('dist/ is missing: run `npm
 
 const dance = 'examples/bitmoji-dance';
 const lowPoly = 'examples/bitmoji-low-poly';
-for (const dir of [dance, lowPoly]) {
+const plaza = 'examples/multiplayer-plaza';
+for (const dir of [dance, lowPoly, plaza]) {
     copyFileSync('node_modules/playcanvas/build/playcanvas.min.js', `${dir}/playcanvas.min.js`);
     copyFileSync('dist/snap-api.js', `${dir}/snap-api.js`);
     console.log(`copied playcanvas.min.js and snap-api.js into ${dir}/`);
@@ -21,3 +22,6 @@ for (const dir of [dance, lowPoly]) {
 copyFileSync('node_modules/meshoptimizer/meshopt_decoder.mjs', `${lowPoly}/meshopt_decoder.mjs`);
 copyFileSync(`${dance}/assets/dance.glb`, `${lowPoly}/dance.glb`);
 console.log(`copied meshopt_decoder.mjs and dance.glb into ${lowPoly}/`);
+// The multiplayer plaza decodes meshopt-compressed Bitmoji too.
+copyFileSync('node_modules/meshoptimizer/meshopt_decoder.mjs', `${plaza}/meshopt_decoder.mjs`);
+console.log(`copied meshopt_decoder.mjs into ${plaza}/`);

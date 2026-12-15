@@ -17,7 +17,7 @@ const root = path.join(__dirname, '..');
 const tsc = require.resolve('typescript/bin/tsc');
 
 const esm = `
-import snapchat, { errors, snapchat as named, type AvatarInfo, type FriendAvatar, type Get2DAvatarParams, type Get3DAvatarParams, type StorageInfo, type SubscriptionStatus, type UpgradeOutcome, type HapticEvent } from '@snap/web-lens-api';
+import snapchat, { errors, snapchat as named, type AvatarInfo, type AvatarMedia, type FriendAvatar, type NpcAvatar, type Get2DAvatarParams, type Get3DAvatarParams, type StorageInfo, type SubscriptionStatus, type UpgradeOutcome, type HapticEvent, type MultiplayerAPI, type PendingSession, type Session, type SessionUser, type Message } from '@snap/web-lens-api';
 const version: string = snapchat.version;
 const same: typeof snapchat = named;
 const code: 'ERR_UNSUPPORTED_HOST' = errors.UNSUPPORTED_HOST;
@@ -27,16 +27,33 @@ const friendPortrait: Get2DAvatarParams = { avatar: 'h', size: 'small' };
 const friends: Promise<{ avatars: FriendAvatar[] }> = snapchat.bitmoji.getFriendAvatars({ count: 3 });
 const lowModel: Get3DAvatarParams = { avatar: 'h', meshQuality: 'low', textureQuality: 'medium' };
 const lowModelCall = async () => snapchat.bitmoji.get3DAvatar(lowModel);
+const ownModel: Promise<AvatarMedia> = snapchat.bitmoji.get3DAvatar();
+const isDefault = async (): Promise<boolean> => (await snapchat.bitmoji.get3DAvatar()).isDefault;
 const friendModel = async (friend: FriendAvatar) => snapchat.bitmoji.get3DAvatar(friend);
+const friendLabel = (friend: FriendAvatar, label: { text: string }) => {
+    if (friend.firstName) label.text = friend.firstName;
+};
 const friendInfo: Promise<AvatarInfo> = snapchat.bitmoji.getAvatarInfo({ avatar: null });
+const npcs: Promise<{ avatars: NpcAvatar[] }> = snapchat.bitmoji.getNpcAvatars({ count: 5, seed: 'level-1' });
+const npcModel = async (npc: NpcAvatar) => snapchat.bitmoji.get3DAvatar(npc);
 const status: Promise<SubscriptionStatus> = snapchat.subscription.getStatus();
 const upgrade: Promise<UpgradeOutcome> = snapchat.subscription.requestUpgrade();
 const off: () => void = snapchat.subscription.onStatusChanged(({ eligible }) => console.log(eligible));
 const tick: HapticEvent[] = [{ t: 0, type: 'tap' }, { t: 80, type: 'buzz', duration: 40, intensity: 0.5 }];
 const played: Promise<void> = snapchat.haptics.pattern(tick);
 const bump: Promise<void> = snapchat.haptics.impact('soft');
+const multiplayer: MultiplayerAPI = snapchat.multiplayer;
+const match: PendingSession = snapchat.multiplayer.findPublicMatch({ min: 2, target: 4, lobbyMode: 'open' });
+const session: Promise<Session> = match.session;
+const noMatch: 'ERR_NO_MATCH' = errors.NO_MATCH;
+const sender = (m: Message): SessionUser => m.sender;
+const payloadOf = (m: Message): string | Uint8Array => m.payload;
+const bitmojiOf = async (u: SessionUser) => snapchat.bitmoji.get3DAvatar(u);
+// createSession is the internal implementation behind the entry helpers, not part of the public API.
+// @ts-expect-error not on MultiplayerAPI
+snapchat.multiplayer.createSession;
 window.snapchat.init();
-export { version, same, code, info, portrait, friendPortrait, friends, friendModel, friendInfo, status, upgrade, off, played, bump };
+export { multiplayer, session, noMatch, sender, payloadOf, bitmojiOf, version, same, code, info, portrait, friendPortrait, friends, ownModel, isDefault, friendModel, friendLabel, friendInfo, npcs, npcModel, status, upgrade, off, played, bump };
 `;
 
 const script = `

@@ -5,7 +5,7 @@
 
 import type { HostGlobal } from './transport';
 
-type Listener = (payload: any) => void;
+type Listener = (payload: any, event: string) => void;
 
 interface PushEventData {
     capability?: string;
@@ -14,7 +14,7 @@ interface PushEventData {
 }
 
 export interface PushHub {
-    /** Registers `callback` for `<capability>/<event>`; returns a one-shot unsubscribe. */
+    /** Registers `callback` for `<capability>/<event>`, or every event of `capability` with `'*'`; returns a one-shot unsubscribe. */
     add(capability: string, event: string, callback: Listener): () => void;
     /** Dispatches a fake native push through the same window event native uses. */
     simulate(capability: string, event: string, payload: unknown): void;
@@ -28,8 +28,8 @@ export function createPushHub(global: HostGlobal): PushHub {
         global.addEventListener('snapWebLensPush', (event: { data?: PushEventData | null }) => {
             const data = event && event.data;
             if (!data || !data.capability || !data.event) return;
-            const list = listeners.get(key(data.capability, data.event));
-            if (!list || !list.length) return;
+            const list = [...(listeners.get(key(data.capability, data.event)) || []), ...(listeners.get(key(data.capability, '*')) || [])];
+            if (!list.length) return;
             let payload: unknown;
             try {
                 payload = JSON.parse(data.json as string);
@@ -37,9 +37,9 @@ export function createPushHub(global: HostGlobal): PushHub {
                 return;
             }
             // Snapshot before iterating: a listener may unsubscribe itself mid-dispatch.
-            for (const listener of list.slice()) {
+            for (const listener of list) {
                 try {
-                    listener(payload);
+                    listener(payload, data.event);
                 } catch (e) {
                     // One throwing listener must not starve the others.
                     if (typeof console !== 'undefined' && typeof console.error === 'function') {

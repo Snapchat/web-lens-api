@@ -19,15 +19,18 @@
  */
 
 import { bridgeError, errors } from './errors';
+import { createMultiplayer } from './multiplayer';
 import { createPushHub } from './push';
 import { createStub } from './stub';
 import { getGlobal, selectTransport, type HostGlobal } from './transport';
-import type { CapabilityMap, FriendAvatar, SnapchatWebLensAPI, StorageInfo, SubmitScoreResult, SubscriptionStatus, UpgradeOutcome } from './types';
+import type { AvatarMedia, CapabilityMap, FriendAvatar, SnapchatWebLensAPI, StorageInfo, SubmitScoreResult, SubscriptionStatus, UpgradeOutcome } from './types';
+import { isObject } from './utils';
 
 export type * from './types';
+export type * from './multiplayer-types';
 export { errors };
 
-const VERSION = '0.2.1';
+const VERSION = '0.3.0';
 
 // The hosts serve storage as `games_storage`; the API names it `storage`, after its namespace. Every other
 // capability has the same name on both sides.
@@ -80,13 +83,24 @@ function get2DAvatarWireParams(params: unknown): Record<string, unknown> | null 
     return size === undefined ? rest : { ...rest, size: size === 'medium' ? 'normal' : size };
 }
 
+// Hosts send isDefault only with Snap's default Bitmoji, and older hosts never send it; games always get a boolean.
+function toAvatarMedia(reply: Record<string, unknown> | null): AvatarMedia {
+    return { ...reply, isDefault: reply?.isDefault === true } as AvatarMedia;
+}
+
 // Hosts answer bare handle strings or `{ avatar }` objects; games always see objects.
 function toFriendAvatars(reply: unknown): { avatars: FriendAvatar[] } {
     const list = reply && typeof reply === 'object' ? (reply as { avatars?: unknown }).avatars : undefined;
     const avatars: FriendAvatar[] = [];
     for (const entry of Array.isArray(list) ? list : []) {
-        if (typeof entry === 'string') avatars.push({ avatar: entry });
-        else if (entry && typeof entry === 'object' && typeof (entry as FriendAvatar).avatar === 'string') avatars.push({ ...(entry as FriendAvatar) });
+        if (typeof entry === 'string') {
+            avatars.push({ avatar: entry });
+        } else if (entry && typeof entry === 'object' && typeof (entry as FriendAvatar).avatar === 'string') {
+            const friend: Record<string, unknown> = { ...entry };
+            // Drop a blank or non-string firstName, so `if (friend.firstName)` means a real name.
+            if (typeof friend.firstName !== 'string' || friend.firstName === '') delete friend.firstName;
+            avatars.push(friend as unknown as FriendAvatar);
+        }
     }
     return { avatars };
 }
@@ -110,8 +124,17 @@ function pickParams(params: unknown, keys: string[]): Record<string, unknown> {
     return out;
 }
 
+// A session player from a host that issues no handles has no `avatar`, so a Bitmoji call would answer with the user.
+function isPlayerWithoutHandle(target: unknown): boolean {
+    return isObject(target) && (target.avatar === undefined || target.avatar === null) &&
+        typeof target.userId === 'string' && typeof target.connectionId === 'string';
+}
+
 function createApi(global: HostGlobal): SnapchatWebLensAPI {
     const push = createPushHub(global);
+    // Handles the host issued itself, for the live multiplayer session's players. They skip the `bitmoji` v2 check
+    // that guards friend handles, since the host that issued one serves it at any `bitmoji` version.
+    const rosterAvatars = new Set<string>();
     const { transport, isStub } = selectTransport(global, () => createStub(push.simulate));
 
     let caps: CapabilityMap | null = null;
@@ -158,7 +181,7 @@ function createApi(global: HostGlobal): SnapchatWebLensAPI {
         if (params.avatar === undefined || params.avatar === null) return call<T>('bitmoji', action, params);
         const early = notInitialized<T>(`bitmoji.${action}({ avatar })`);
         if (early) return early;
-        if ((caps?.bitmoji ?? 0) < 2) return Promise.reject(bridgeError(errors.INVALID_PARAMS));
+        if ((caps?.bitmoji ?? 0) < 2 && !rosterAvatars.has(params.avatar as string)) return Promise.reject(bridgeError(errors.INVALID_PARAMS));
         return call<T>('bitmoji', action, params);
     }
 
@@ -217,12 +240,15 @@ function createApi(global: HostGlobal): SnapchatWebLensAPI {
                 return wire ? avatarCall('get2DAvatar', wire) : Promise.reject(bridgeError(errors.INVALID_PARAMS));
             },
             get3DAvatar: params => (isValidTarget(params) ?
-                avatarCall('get3DAvatar', pickParams(params, [...AVATAR_TARGET, 'meshQuality', 'textureQuality'])) :
+                avatarCall<Record<string, unknown> | null>('get3DAvatar', pickParams(params, [...AVATAR_TARGET, 'meshQuality', 'textureQuality']))
+                .then(toAvatarMedia) :
                 invalidTarget('get3DAvatar')),
             getVariants: () => call('bitmoji', 'getVariants', {}),
             // iOS reads only `count` here and ignores anything else, `participant` included.
             getFriendAvatars: params => notInitialized('bitmoji.getFriendAvatars()') ??
-                call('bitmoji', 'getFriendAvatars', pickParams(params, ['count'])).then(toFriendAvatars)
+                call('bitmoji', 'getFriendAvatars', pickParams(params, ['count'])).then(toFriendAvatars),
+            getNpcAvatars: params => notInitialized('bitmoji.getNpcAvatars()') ??
+                call('bitmoji', 'getNpcAvatars', pickParams(params, ['count', 'seed'])).then(toFriendAvatars)
         },
 
         storage: {
@@ -237,8 +263,21 @@ function createApi(global: HostGlobal): SnapchatWebLensAPI {
         haptics: {
             impact: style => call('haptics', 'impact', style === undefined ? {} : { style }).then(nothing),
             pattern: events => call('haptics', 'pattern', { events }).then(nothing)
-        }
+        },
+
+        multiplayer: undefined as unknown as SnapchatWebLensAPI['multiplayer']
     };
+
+    api.multiplayer = createMultiplayer({ call, push }, rosterAvatars);
+
+    for (const action of ['getAvatarInfo', 'get2DAvatar', 'get3DAvatar'] as const) {
+        const viaApi = api.bitmoji[action] as (target?: unknown) => Promise<unknown>;
+        (api.bitmoji as unknown as Record<string, (target?: unknown) => Promise<unknown>>)[action] = (target?: unknown) => {
+            if (!isPlayerWithoutHandle(target)) return viaApi(target);
+            if (typeof console !== 'undefined') console.warn(`[snapchat] bitmoji.${action}(): this host serves no players' Bitmoji`);
+            return Promise.reject(bridgeError(errors.INVALID_PARAMS));
+        };
+    }
 
     Object.defineProperty(api, '__isSnapchatWebLensAPI', { value: true });
     return api;
