@@ -6,7 +6,7 @@ the native JS bridge on iOS and Android, and falls back to a built-in **desktop 
 and debug the whole game in a normal browser, the [PlayCanvas Editor](https://playcanvas.com) launch page,
 or any local dev server.
 
-The source is TypeScript (`src/`), built to `dist/`, which ships in the npm package (the repository doesn't commit it):
+The source is TypeScript (`src/`), built to `dist/`:
 
 | File | Use |
 |---|---|
